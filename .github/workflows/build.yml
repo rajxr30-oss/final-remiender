@@ -1,0 +1,77 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v3
+        with: { gradle-version: 8.7 }
+      - name: Arrange files into project
+        run: |
+          set -e
+          P=proj
+          S=$P/app/src/main
+          mkdir -p $S/java/com/example/taskreminder $S/res/layout $S/res/values
+          cp AndroidManifest.xml $S/
+          for f in Task Scheduler Notifier Receivers ReminderActivity MainActivity; do cp $f.kt $S/java/com/example/taskreminder/; done
+          for f in activity_main activity_reminder dialog_add item_task; do cp $f.xml $S/res/layout/; done
+          cp strings.xml themes.xml $S/res/values/
+          cat > $P/settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "TaskReminder"
+          include(":app")
+          EOF
+          cat > $P/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+          cat > $P/gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=true
+          kotlin.code.style=official
+          EOF
+          cat > $P/app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.example.taskreminder"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.example.taskreminder"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+          }
+          EOF
+      - name: Build
+        run: gradle assembleDebug
+        working-directory: proj
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: proj/app/build/outputs/apk/debug/app-debug.apk
